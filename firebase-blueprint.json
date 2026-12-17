@@ -1,0 +1,159 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Google-authenticated user profile document.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "User email address." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "ArisanGroup": {
+      "title": "ArisanGroup",
+      "description": "Digital arisan group managed by the authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Name of the arisan group." },
+        "description": { "type": "string", "description": "Optional notes or rules for the arisan." },
+        "contributionAmount": { "type": "integer", "description": "Iuran arisan amount per member per period in IDR." },
+        "kasAmount": { "type": "integer", "description": "Separate iuran kas amount per member per period in IDR (0 if manual only)." },
+        "frequency": { "type": "string", "enum": ["MINGGUAN", "DUA_MINGGUAN", "BULANAN"], "description": "Payment and draw cadence." },
+        "currentCycle": { "type": "integer", "description": "Current arisan cycle number (>= 1)." },
+        "currentPeriod": { "type": "integer", "description": "Current active period number (>= 1)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["userId", "name", "description", "contributionAmount", "frequency", "currentCycle", "currentPeriod", "createdAt", "updatedAt"]
+    },
+    "ArisanMember": {
+      "title": "ArisanMember",
+      "description": "Participant recorded in an arisan group.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "arisanId": { "type": "string", "description": "Parent arisan group ID." },
+        "name": { "type": "string", "description": "Member full name." },
+        "phone": { "type": "string", "description": "Member phone or contact note." },
+        "hasWonInCycle": { "type": "boolean", "description": "Whether this member has already won in the current cycle." },
+        "wonPeriod": { "type": "integer", "description": "Period number in which the member won (0 if not yet)." },
+        "active": { "type": "boolean", "description": "Whether the member is active in draws." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["userId", "arisanId", "name", "phone", "hasWonInCycle", "wonPeriod", "active", "createdAt", "updatedAt"]
+    },
+    "PaymentPeriod": {
+      "title": "PaymentPeriod",
+      "description": "Scheduled arisan payment period / round.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "arisanId": { "type": "string", "description": "Parent arisan group ID." },
+        "periodNumber": { "type": "integer", "description": "Sequential period number (>= 1)." },
+        "cycleNumber": { "type": "integer", "description": "Cycle number (>= 1)." },
+        "title": { "type": "string", "description": "Period label (e.g., Putaran #1)." },
+        "dueDateMillis": { "type": "integer", "description": "Due date timestamp in epoch milliseconds." },
+        "contributionAmount": { "type": "integer", "description": "Expected iuran arisan amount per member for this period." },
+        "kasAmount": { "type": "integer", "description": "Expected iuran kas amount per member for this period." },
+        "status": { "type": "string", "enum": ["OPEN", "DRAWN"], "description": "Period status." },
+        "winnerMemberId": { "type": "string", "description": "Winning member document ID once drawn." },
+        "winnerName": { "type": "string", "description": "Winning member display name once drawn." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["userId", "arisanId", "periodNumber", "cycleNumber", "title", "dueDateMillis", "contributionAmount", "status", "winnerMemberId", "winnerName", "createdAt", "updatedAt"]
+    },
+    "MemberPayment": {
+      "title": "MemberPayment",
+      "description": "Individual member arisan & kas payment status for a period.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "arisanId": { "type": "string", "description": "Parent arisan group ID." },
+        "periodId": { "type": "string", "description": "Parent period ID." },
+        "memberId": { "type": "string", "description": "Member document ID." },
+        "memberName": { "type": "string", "description": "Member display name snapshot." },
+        "amount": { "type": "integer", "description": "Arisan iuran amount in IDR." },
+        "paid": { "type": "boolean", "description": "Whether the arisan iuran is settled." },
+        "kasAmount": { "type": "integer", "description": "Separate kas iuran amount in IDR." },
+        "kasPaid": { "type": "boolean", "description": "Whether the separate kas iuran is settled." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["userId", "arisanId", "periodId", "memberId", "memberName", "amount", "paid", "createdAt", "updatedAt"]
+    },
+    "KasTransaction": {
+      "title": "KasTransaction",
+      "description": "Manual treasury income or expense transaction for Uang Kas.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "arisanId": { "type": "string", "description": "Parent arisan group ID." },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE"], "description": "Transaction direction." },
+        "title": { "type": "string", "description": "Short transaction title." },
+        "note": { "type": "string", "description": "Optional note." },
+        "amount": { "type": "integer", "description": "Amount in IDR (> 0)." },
+        "dateMillis": { "type": "integer", "description": "Transaction date in epoch milliseconds." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["userId", "arisanId", "type", "title", "note", "amount", "dateMillis", "createdAt", "updatedAt"]
+    },
+    "DrawHistory": {
+      "title": "DrawHistory",
+      "description": "Immutable transparent random draw record and winner audit proof.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "arisanId": { "type": "string", "description": "Parent arisan group ID." },
+        "periodId": { "type": "string", "description": "Associated payment period ID." },
+        "periodNumber": { "type": "integer", "description": "Period number of the draw." },
+        "cycleNumber": { "type": "integer", "description": "Cycle number of the draw." },
+        "winnerMemberId": { "type": "string", "description": "Winning member document ID." },
+        "winnerName": { "type": "string", "description": "Winning member name." },
+        "prizeAmount": { "type": "integer", "description": "Total arisan pot disbursed to the winner." },
+        "eligibleCount": { "type": "integer", "description": "Number of eligible candidates in the draw." },
+        "candidateSummary": { "type": "string", "description": "Comma-separated list of eligible candidates for transparency." },
+        "auditHash": { "type": "string", "description": "SHA-256 verification digest of the draw." },
+        "drawnAt": { "type": "string", "format": "date-time", "description": "Server timestamp when the draw occurred." }
+      },
+      "required": ["userId", "arisanId", "periodId", "periodNumber", "cycleNumber", "winnerMemberId", "winnerName", "prizeAmount", "eligibleCount", "candidateSummary", "auditHash", "drawnAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile for the authenticated account."
+    },
+    "/users/{userId}/arisans/{arisanId}": {
+      "schema": { "$ref": "#/entities/ArisanGroup" },
+      "description": "Arisan groups owned by the user."
+    },
+    "/users/{userId}/arisans/{arisanId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/ArisanMember" },
+      "description": "Members belonging to an arisan group."
+    },
+    "/users/{userId}/arisans/{arisanId}/periods/{periodId}": {
+      "schema": { "$ref": "#/entities/PaymentPeriod" },
+      "description": "Payment periods / schedule rounds for an arisan group."
+    },
+    "/users/{userId}/arisans/{arisanId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/MemberPayment" },
+      "description": "Per-member arisan and kas payment ledger entries per period."
+    },
+    "/users/{userId}/arisans/{arisanId}/kas_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/KasTransaction" },
+      "description": "Manual treasury income and expense transactions for Uang Kas."
+    },
+    "/users/{userId}/arisans/{arisanId}/draws/{drawId}": {
+      "schema": { "$ref": "#/entities/DrawHistory" },
+      "description": "Immutable transparent draw history and winner records."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "KSJZA",
+  "description": "KSJZA (Kegiatan Sarweh Jamaah Zainal Abidin) — Aplikasi arisan digital transparan dengan pencatatan anggota, jadwal pembayaran, pengocokan acak yang adil, serta dashboard kas dan riwayat pemenang.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

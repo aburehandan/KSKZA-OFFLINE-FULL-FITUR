@@ -1,0 +1,336 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened global helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // 3. Entity validation helpers
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 200));
+    }
+
+    function isValidArisanGroup(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 3 && data.name.size() <= 60 &&
+             data.description is string && data.description.size() <= 200 &&
+             data.contributionAmount is int && data.contributionAmount > 0 && data.contributionAmount <= 1000000000 &&
+             (!('kasAmount' in data) || (data.kasAmount is int && data.kasAmount >= 0 && data.kasAmount <= 1000000000)) &&
+             data.frequency in ['MINGGUAN', 'DUA_MINGGUAN', 'BULANAN'] &&
+             data.currentCycle is int && data.currentCycle >= 1 && data.currentCycle <= 10000 &&
+             data.currentPeriod is int && data.currentPeriod >= 1 && data.currentPeriod <= 100000;
+    }
+
+    function isValidArisanMember(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.arisanId is string && isValidId(data.arisanId) &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 50 &&
+             data.phone is string && data.phone.size() <= 25 &&
+             data.hasWonInCycle is bool &&
+             data.wonPeriod is int && data.wonPeriod >= 0 && data.wonPeriod <= 100000 &&
+             data.active is bool;
+    }
+
+    function isValidPaymentPeriod(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.arisanId is string && isValidId(data.arisanId) &&
+             data.periodNumber is int && data.periodNumber >= 1 && data.periodNumber <= 100000 &&
+             data.cycleNumber is int && data.cycleNumber >= 1 && data.cycleNumber <= 10000 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+             data.dueDateMillis is int && data.dueDateMillis >= 0 &&
+             data.contributionAmount is int && data.contributionAmount > 0 && data.contributionAmount <= 1000000000 &&
+             (!('kasAmount' in data) || (data.kasAmount is int && data.kasAmount >= 0 && data.kasAmount <= 1000000000)) &&
+             data.status in ['OPEN', 'DRAWN'] &&
+             data.winnerMemberId is string && data.winnerMemberId.size() <= 128 &&
+             data.winnerName is string && data.winnerName.size() <= 60;
+    }
+
+    function isValidMemberPayment(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.arisanId is string && isValidId(data.arisanId) &&
+             data.periodId is string && isValidId(data.periodId) &&
+             data.memberId is string && isValidId(data.memberId) &&
+             data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 50 &&
+             data.amount is int && data.amount > 0 && data.amount <= 1000000000 &&
+             data.paid is bool &&
+             (!('kasAmount' in data) || (data.kasAmount is int && data.kasAmount >= 0 && data.kasAmount <= 1000000000)) &&
+             (!('kasPaid' in data) || data.kasPaid is bool);
+    }
+
+    function isValidKasTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.arisanId is string && isValidId(data.arisanId) &&
+             data.type in ['INCOME', 'EXPENSE'] &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+             data.note is string && data.note.size() <= 200 &&
+             data.amount is int && data.amount > 0 && data.amount <= 1000000000 &&
+             data.dateMillis is int && data.dateMillis >= 0;
+    }
+
+    function isValidDrawHistory(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.arisanId is string && isValidId(data.arisanId) &&
+             data.periodId is string && isValidId(data.periodId) &&
+             data.periodNumber is int && data.periodNumber >= 1 && data.periodNumber <= 100000 &&
+             data.cycleNumber is int && data.cycleNumber >= 1 && data.cycleNumber <= 10000 &&
+             data.winnerMemberId is string && isValidId(data.winnerMemberId) &&
+             data.winnerName is string && data.winnerName.size() >= 2 && data.winnerName.size() <= 60 &&
+             data.prizeAmount is int && data.prizeAmount >= 0 && data.prizeAmount <= 10000000000 &&
+             data.eligibleCount is int && data.eligibleCount >= 1 && data.eligibleCount <= 1000 &&
+             data.candidateSummary is string && data.candidateSummary.size() >= 2 && data.candidateSummary.size() <= 1000 &&
+             data.auditHash is string && data.auditHash.size() >= 16 && data.auditHash.size() <= 128;
+    }
+
+    // 4. Collection rules
+    match /users/{userId} {
+      allow get: if isSignedIn() && isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+
+      allow delete: if false;
+
+      match /arisans/{arisanId} {
+        allow list: if isSignedIn() && isOwner(userId);
+        allow get: if isSignedIn() && isOwner(userId) && isValidId(arisanId);
+
+        allow create: if isSignedIn() &&
+                         isOwner(userId) &&
+                         isValidId(arisanId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'name', 'description', 'contributionAmount', 'frequency', 'currentCycle', 'currentPeriod', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'description', 'contributionAmount', 'kasAmount', 'frequency', 'currentCycle', 'currentPeriod', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidArisanGroup(incoming());
+
+        allow update: if isSignedIn() &&
+                         isOwner(userId) &&
+                         isValidId(arisanId) &&
+                         isValidArisanGroup(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'contributionAmount', 'kasAmount', 'frequency', 'currentCycle', 'currentPeriod', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isOwner(userId) && isValidId(arisanId);
+
+        match /members/{memberId} {
+          allow list: if isSignedIn() && isOwner(userId);
+          allow get: if isSignedIn() && isOwner(userId) && isValidId(arisanId) && isValidId(memberId);
+
+          allow create: if isSignedIn() &&
+                           isOwner(userId) &&
+                           isValidId(arisanId) &&
+                           isValidId(memberId) &&
+                           incoming().userId == request.auth.uid &&
+                           incoming().arisanId == arisanId &&
+                           incoming().keys().hasAll(['userId', 'arisanId', 'name', 'phone', 'hasWonInCycle', 'wonPeriod', 'active', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'arisanId', 'name', 'phone', 'hasWonInCycle', 'wonPeriod', 'active', 'createdAt', 'updatedAt']) &&
+                           isValidTimestamp(incoming().createdAt) &&
+                           isValidTimestamp(incoming().updatedAt) &&
+                           isValidArisanMember(incoming()) &&
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/arisans/$(arisanId));
+
+          allow update: if isSignedIn() &&
+                           isOwner(userId) &&
+                           isValidId(arisanId) &&
+                           isValidId(memberId) &&
+                           isValidArisanMember(incoming()) &&
+                           incoming().userId == existing().userId &&
+                           incoming().arisanId == existing().arisanId &&
+                           incoming().createdAt == existing().createdAt &&
+                           isValidTimestamp(incoming().updatedAt) &&
+                           (
+                             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'active', 'updatedAt']) ||
+                             incoming().diff(existing()).affectedKeys().hasOnly(['hasWonInCycle', 'wonPeriod', 'updatedAt'])
+                           );
+
+          allow delete: if isSignedIn() && isOwner(userId) && isValidId(arisanId) && isValidId(memberId);
+        }
+
+        match /periods/{periodId} {
+          allow list: if isSignedIn() && isOwner(userId);
+          allow get: if isSignedIn() && isOwner(userId) && isValidId(arisanId) && isValidId(periodId);
+
+          allow create: if isSignedIn() &&
+                           isOwner(userId) &&
+                           isValidId(arisanId) &&
+                           isValidId(periodId) &&
+                           incoming().userId == request.auth.uid &&
+                           incoming().arisanId == arisanId &&
+                           incoming().status == 'OPEN' &&
+                           incoming().winnerMemberId == '' &&
+                           incoming().winnerName == '' &&
+                           incoming().keys().hasAll(['userId', 'arisanId', 'periodNumber', 'cycleNumber', 'title', 'dueDateMillis', 'contributionAmount', 'status', 'winnerMemberId', 'winnerName', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'arisanId', 'periodNumber', 'cycleNumber', 'title', 'dueDateMillis', 'contributionAmount', 'kasAmount', 'status', 'winnerMemberId', 'winnerName', 'createdAt', 'updatedAt']) &&
+                           isValidTimestamp(incoming().createdAt) &&
+                           isValidTimestamp(incoming().updatedAt) &&
+                           isValidPaymentPeriod(incoming()) &&
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/arisans/$(arisanId));
+
+          allow update: if isSignedIn() &&
+                           isOwner(userId) &&
+                           isValidId(arisanId) &&
+                           isValidId(periodId) &&
+                           isValidPaymentPeriod(incoming()) &&
+                           existing().status == 'OPEN' &&
+                           incoming().userId == existing().userId &&
+                           incoming().arisanId == existing().arisanId &&
+                           incoming().periodNumber == existing().periodNumber &&
+                           incoming().cycleNumber == existing().cycleNumber &&
+                           incoming().createdAt == existing().createdAt &&
+                           isValidTimestamp(incoming().updatedAt) &&
+                           (
+                             (incoming().status == 'OPEN' &&
+                              incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dueDateMillis', 'contributionAmount', 'kasAmount', 'updatedAt'])) ||
+                             (incoming().status == 'DRAWN' &&
+                              isValidId(incoming().winnerMemberId) &&
+                              incoming().winnerName.size() >= 2 &&
+                              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerMemberId', 'winnerName', 'updatedAt']))
+                           );
+
+          allow delete: if isSignedIn() &&
+                           isOwner(userId) &&
+                           isValidId(arisanId) &&
+                           isValidId(periodId) &&
+                           existing().status == 'OPEN';
+        }
+
+        match /payments/{paymentId} {
+          allow list: if isSignedIn() && isOwner(userId);
+          allow get: if isSignedIn() && isOwner(userId) && isValidId(arisanId) && isValidId(paymentId);
+
+          allow create: if isSignedIn() &&
+                           isOwner(userId) &&
+                           isValidId(arisanId) &&
+                           isValidId(paymentId) &&
+                           incoming().userId == request.auth.uid &&
+                           incoming().arisanId == arisanId &&
+                           incoming().keys().hasAll(['userId', 'arisanId', 'periodId', 'memberId', 'memberName', 'amount', 'paid', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'arisanId', 'periodId', 'memberId', 'memberName', 'amount', 'paid', 'kasAmount', 'kasPaid', 'createdAt', 'updatedAt']) &&
+                           isValidTimestamp(incoming().createdAt) &&
+                           isValidTimestamp(incoming().updatedAt) &&
+                           isValidMemberPayment(incoming()) &&
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/arisans/$(arisanId)) &&
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/arisans/$(arisanId)/periods/$(incoming().periodId)) &&
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/arisans/$(arisanId)/members/$(incoming().memberId));
+
+          allow update: if isSignedIn() &&
+                           isOwner(userId) &&
+                           isValidId(arisanId) &&
+                           isValidId(paymentId) &&
+                           isValidMemberPayment(incoming()) &&
+                           incoming().userId == existing().userId &&
+                           incoming().arisanId == existing().arisanId &&
+                           incoming().periodId == existing().periodId &&
+                           incoming().memberId == existing().memberId &&
+                           incoming().createdAt == existing().createdAt &&
+                           isValidTimestamp(incoming().updatedAt) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['paid', 'amount', 'kasPaid', 'kasAmount', 'memberName', 'updatedAt']);
+
+          allow delete: if isSignedIn() && isOwner(userId) && isValidId(arisanId) && isValidId(paymentId);
+        }
+
+        match /kas_transactions/{txId} {
+          allow list: if isSignedIn() && isOwner(userId);
+          allow get: if isSignedIn() && isOwner(userId) && isValidId(arisanId) && isValidId(txId);
+
+          allow create: if isSignedIn() &&
+                           isOwner(userId) &&
+                           isValidId(arisanId) &&
+                           isValidId(txId) &&
+                           incoming().userId == request.auth.uid &&
+                           incoming().arisanId == arisanId &&
+                           incoming().keys().hasAll(['userId', 'arisanId', 'type', 'title', 'note', 'amount', 'dateMillis', 'createdAt', 'updatedAt']) &&
+                           incoming().keys().hasOnly(['userId', 'arisanId', 'type', 'title', 'note', 'amount', 'dateMillis', 'createdAt', 'updatedAt']) &&
+                           isValidTimestamp(incoming().createdAt) &&
+                           isValidTimestamp(incoming().updatedAt) &&
+                           isValidKasTransaction(incoming()) &&
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/arisans/$(arisanId));
+
+          allow update: if isSignedIn() &&
+                           isOwner(userId) &&
+                           isValidId(arisanId) &&
+                           isValidId(txId) &&
+                           isValidKasTransaction(incoming()) &&
+                           incoming().userId == existing().userId &&
+                           incoming().arisanId == existing().arisanId &&
+                           incoming().createdAt == existing().createdAt &&
+                           isValidTimestamp(incoming().updatedAt) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['type', 'title', 'note', 'amount', 'dateMillis', 'updatedAt']);
+
+          allow delete: if isSignedIn() && isOwner(userId) && isValidId(arisanId) && isValidId(txId);
+        }
+
+        match /draws/{drawId} {
+          allow list: if isSignedIn() && isOwner(userId);
+          allow get: if isSignedIn() && isOwner(userId) && isValidId(arisanId) && isValidId(drawId);
+
+          allow create: if isSignedIn() &&
+                           isOwner(userId) &&
+                           isValidId(arisanId) &&
+                           isValidId(drawId) &&
+                           incoming().userId == request.auth.uid &&
+                           incoming().arisanId == arisanId &&
+                           incoming().keys().hasAll(['userId', 'arisanId', 'periodId', 'periodNumber', 'cycleNumber', 'winnerMemberId', 'winnerName', 'prizeAmount', 'eligibleCount', 'candidateSummary', 'auditHash', 'drawnAt']) &&
+                           incoming().keys().hasOnly(['userId', 'arisanId', 'periodId', 'periodNumber', 'cycleNumber', 'winnerMemberId', 'winnerName', 'prizeAmount', 'eligibleCount', 'candidateSummary', 'auditHash', 'drawnAt']) &&
+                           isValidTimestamp(incoming().drawnAt) &&
+                           isValidDrawHistory(incoming()) &&
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/arisans/$(arisanId)) &&
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/arisans/$(arisanId)/periods/$(incoming().periodId)) &&
+                           existsAfter(/databases/$(database)/documents/users/$(userId)/arisans/$(arisanId)/members/$(incoming().winnerMemberId));
+
+          // Draws are immutable audit logs for transparency
+          allow update: if false;
+          allow delete: if false;
+        }
+      }
+    }
+  }
+}
